@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import crypto from 'crypto';
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
@@ -95,9 +96,320 @@ function collectProjectFiles(dir: string, base = ''): Array<{ path: string; cont
   return results;
 }
 
+interface StoredGatewaySession {
+  id: string;
+  token: string;
+  endpointUrl: string;
+  endpointHost: string;
+  syncedAt: string;
+  eventId: string;
+  verifiedAt: string;
+  expiresAt: number;
+}
+
+const GATEWAY_COOKIE_NAME = 'crd_gw_sid';
+const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+const gatewaySessions = new Map<string, StoredGatewaySession>();
+
+function parseCookies(cookieHeader: string | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!cookieHeader) return out;
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx > 0) {
+      const key = part.slice(0, idx).trim();
+      const val = decodeURIComponent(part.slice(idx + 1).trim());
+      out[key] = val;
+    }
+  }
+  return out;
+}
+
+function isSafeGatewayHttpsUrl(rawUrl: string): { valid: boolean; normalized: string; host: string; error?: string } {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) {
+    return { valid: false, normalized: '', host: '', error: 'กรุณาระบุ Google Apps Script URL (/exec)' };
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') {
+      return { valid: false, normalized: '', host: '', error: 'Gateway URL ต้องเป็น HTTPS เท่านั้น' };
+    }
+    const host = parsed.hostname.toLowerCase();
+    // SSRF Guard: block loopback, metadata, private IP ranges, and non-FQDN hosts
+    const blockedHostPattern =
+      /^(localhost|127\.|10\.|192\.168\.|169\.254\.|0\.0\.0\.0|\[?::1\]?|172\.(1[6-9]|2\d|3[01])\.)/i;
+    if (!host.includes('.') || blockedHostPattern.test(host) || host.endsWith('.local') || host.endsWith('.internal')) {
+      return { valid: false, normalized: '', host: '', error: 'ไม่อนุญาตให้เชื่อมต่อไปยังโฮสต์ภายในระบบ' };
+    }
+    return { valid: true, normalized: parsed.toString(), host: parsed.host };
+  } catch {
+    return { valid: false, normalized: '', host: '', error: 'รูปแบบ URL ไม่ถูกต้อง' };
+  }
+}
+
+function buildSessionCookieHeader(req: express.Request, sessionId: string, maxAgeSeconds: number): string {
+  const isHttps =
+    req.secure ||
+    String(req.headers['x-forwarded-proto'] || '').toLowerCase().includes('https');
+  const attrs = [
+    `${GATEWAY_COOKIE_NAME}=${encodeURIComponent(sessionId)}`,
+    'Path=/',
+    'HttpOnly',
+    `Max-Age=${maxAgeSeconds}`,
+    isHttps ? 'SameSite=None' : 'SameSite=Lax',
+    ...(isHttps ? ['Secure'] : []),
+  ];
+  return attrs.join('; ');
+}
+
+function getActiveSession(req: express.Request): StoredGatewaySession | null {
+  const cookies = parseCookies(req.headers.cookie);
+  const sid = cookies[GATEWAY_COOKIE_NAME];
+  if (!sid) return null;
+  const session = gatewaySessions.get(sid);
+  if (!session) return null;
+  if (Date.now() > session.expiresAt) {
+    gatewaySessions.delete(sid);
+    return null;
+  }
+  return session;
+}
+
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '4mb' }));
+
+  // 1. Check remembered HttpOnly gateway session (returns non-secret metadata only)
+  app.get('/api/gateway/session', (req, res) => {
+    const session = getActiveSession(req);
+    if (!session) {
+      res.json({ authenticated: false });
+      return;
+    }
+    res.json({
+      authenticated: true,
+      verifiedAt: session.verifiedAt,
+      syncedAt: session.syncedAt,
+      eventId: session.eventId,
+      endpointHost: session.endpointHost,
+      endpointUrl: session.endpointUrl,
+    });
+  });
+
+  // 2. Fail-closed login verification + optional 30-day HttpOnly session cookie
+  app.post('/api/gateway/login', async (req, res) => {
+    const startedAt = Date.now();
+    try {
+      const {
+        token,
+        endpointUrl,
+        rememberDevice = true,
+        workspaceId = '1RvGehvlDrPTaR9JvQgCcFPqiQbRE8_yn',
+        targetManifest = '00_Project_Manifest.json',
+      } = req.body || {};
+
+      const cleanToken = String(token || '').trim();
+      if (cleanToken.length < 4) {
+        res.status(400).json({ error: 'กรุณาใส่โทเคนอย่างน้อย 4 ตัวอักษร' });
+        return;
+      }
+
+      const urlCheck = isSafeGatewayHttpsUrl(endpointUrl);
+      if (!urlCheck.valid) {
+        res.status(400).json({ error: urlCheck.error });
+        return;
+      }
+
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 15000);
+      const upstream = await fetch(urlCheck.normalized, {
+        method: 'POST',
+        redirect: 'follow',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'PING',
+          gatewayToken: cleanToken,
+          workspaceId,
+          targetManifest,
+          zeroPii: true,
+          aiFinancialMath: false,
+          requestedAt: new Date().toISOString(),
+        }),
+        signal: controller.signal,
+      });
+      clearTimeout(timeoutId);
+
+      const rawText = await upstream.text();
+      if (!rawText.trim()) {
+        res.status(502).json({ error: `เซิร์ฟเวอร์ตอบกลับค่าว่าง (HTTP ${upstream.status})` });
+        return;
+      }
+
+      let parsed: Record<string, unknown>;
+      try {
+        parsed = JSON.parse(rawText);
+      } catch {
+        res.status(502).json({
+          error: `เซิร์ฟเวอร์ไม่ได้ตอบกลับเป็น JSON (HTTP ${upstream.status}) กรุณาตรวจสอบลิงก์ /exec หรือสิทธิ์ Anyone`,
+        });
+        return;
+      }
+
+      const statusText = typeof parsed.status === 'string' ? parsed.status.trim().toUpperCase() : '';
+      const hasError =
+        parsed.success === false ||
+        parsed.ok === false ||
+        parsed.authorized === false ||
+        (typeof parsed.error === 'string' && parsed.error.trim().length > 0);
+      const isPingVerified =
+        upstream.ok &&
+        !hasError &&
+        (parsed.success === true ||
+          parsed.ok === true ||
+          statusText === 'CONNECTED' ||
+          statusText === 'ONLINE');
+
+      if (!isPingVerified) {
+        res.status(401).json({
+          error:
+            (typeof parsed.error === 'string' && parsed.error) ||
+            (typeof parsed.message === 'string' && parsed.message) ||
+            'GAS ปฏิเสธการยืนยันตัวตน (กรุณาตรวจสอบโทเคนหรือสิทธิ์ Deploy ของ /exec)',
+        });
+        return;
+      }
+
+      const syncedAt =
+        (typeof parsed.syncedAt === 'string' && parsed.syncedAt.trim()) ||
+        (typeof parsed.serverTimeIso === 'string' && parsed.serverTimeIso.trim()) ||
+        (typeof parsed.timestamp === 'string' && parsed.timestamp.trim()) ||
+        new Date().toISOString();
+      const eventId =
+        (typeof parsed.eventId === 'string' && parsed.eventId.trim()) ||
+        `PING-${Date.now()}`;
+
+      const sid = crypto.randomBytes(32).toString('hex');
+      const maxAgeSeconds = rememberDevice ? 30 * 24 * 60 * 60 : 8 * 60 * 60;
+      const verifiedAt = new Date().toISOString();
+      gatewaySessions.set(sid, {
+        id: sid,
+        token: cleanToken,
+        endpointUrl: urlCheck.normalized,
+        endpointHost: urlCheck.host,
+        syncedAt,
+        eventId,
+        verifiedAt,
+        expiresAt: Date.now() + (rememberDevice ? THIRTY_DAYS_MS : 8 * 60 * 60 * 1000),
+      });
+
+      res.setHeader('Set-Cookie', buildSessionCookieHeader(req, sid, maxAgeSeconds));
+      res.json({
+        success: true,
+        manifestUpdated: true,
+        syncedAt,
+        eventId,
+        latencyMs: Math.max(1, Date.now() - startedAt),
+        endpointHost: urlCheck.host,
+        raw: parsed,
+      });
+    } catch (err: any) {
+      res.status(502).json({
+        error:
+          err?.name === 'AbortError'
+            ? 'หมดเวลารอการตอบกลับจาก GAS Gateway (/exec)'
+            : err?.message || 'เชื่อมต่อ GAS Gateway ไม่สำเร็จ',
+      });
+    }
+  });
+
+  // 3. Logout & clear HttpOnly session cookie
+  app.post('/api/gateway/logout', (req, res) => {
+    const cookies = parseCookies(req.headers.cookie);
+    const sid = cookies[GATEWAY_COOKIE_NAME];
+    if (sid) gatewaySessions.delete(sid);
+    res.setHeader('Set-Cookie', buildSessionCookieHeader(req, '', 0));
+    res.json({ ok: true });
+  });
+
+  // 4. Authenticated Work Dispatch using server-held token (never exposes raw token to browser)
+  app.post('/api/gateway/dispatch', async (req, res) => {
+    const startedAt = Date.now();
+    const session = getActiveSession(req);
+    if (!session) {
+      res.status(401).json({ error: 'เซสชันหมดอายุ กรุณายืนยันโทเคนใหม่' });
+      return;
+    }
+
+    try {
+      const payload = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 15000);
+      const upstream = await fetch(session.endpointUrl, {
+        method: 'POST',
+        redirect: 'follow',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          ...payload,
+          gatewayToken: session.token,
+          zeroPii: true,
+          aiFinancialMath: false,
+        }),
+        signal: controller.signal,
+      });
+      clearTimeout(timeoutId);
+
+      const rawText = await upstream.text();
+      let parsed: Record<string, unknown>;
+      try {
+        parsed = JSON.parse(rawText);
+      } catch {
+        res.status(502).json({ error: `เซิร์ฟเวอร์ตอบกลับไม่ใช่ JSON (HTTP ${upstream.status})` });
+        return;
+      }
+
+      const hasError =
+        parsed.success === false ||
+        parsed.ok === false ||
+        parsed.manifestUpdated === false ||
+        (typeof parsed.error === 'string' && parsed.error.trim().length > 0);
+      const isAckOk = upstream.ok && !hasError && (parsed.success === true || parsed.ok === true);
+
+      if (!isAckOk) {
+        res.status(502).json({
+          error:
+            (typeof parsed.error === 'string' && parsed.error) ||
+            (typeof parsed.message === 'string' && parsed.message) ||
+            'GAS ไม่ได้ยืนยันผลสำเร็จของคำสั่ง (Fail-Closed)',
+        });
+        return;
+      }
+
+      const syncedAt =
+        (typeof parsed.syncedAt === 'string' && parsed.syncedAt.trim()) ||
+        (typeof parsed.serverTimeIso === 'string' && parsed.serverTimeIso.trim()) ||
+        (typeof parsed.timestamp === 'string' && parsed.timestamp.trim()) ||
+        new Date().toISOString();
+      const eventId =
+        (typeof parsed.eventId === 'string' && parsed.eventId.trim()) ||
+        `EVT-${Date.now()}`;
+
+      res.json({
+        success: true,
+        manifestUpdated: true,
+        syncedAt,
+        eventId,
+        latencyMs: Math.max(1, Date.now() - startedAt),
+        endpointHost: session.endpointHost,
+        raw: parsed,
+      });
+    } catch (err: any) {
+      res.status(502).json({
+        error: err?.message || 'ส่งคำสั่งไปยัง GAS Gateway ไม่สำเร็จ',
+      });
+    }
+  });
 
   // Health endpoint for Gemini service
   app.get('/api/gemini/health', (_req, res) => {

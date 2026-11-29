@@ -18,8 +18,10 @@ import { applyWork4ManifestData } from '@/lib/crd-work-store';
  * 4. Zero-PII 100%: ตัด/กรองฟิลด์ข้อมูลส่วนบุคคลทุกชนิดก่อนส่งออก Gateway เสมอ
  */
 
+// Zero-Secrets Policy: Never hardcode active /exec endpoints in client bundles.
+// Configure via VITE_GAS_WEB_APP_URL or runtime LoginGate / Gateway settings.
 export const DEFAULT_GAS_WEB_APP_URL =
-  'https://script.google.com/macros/s/AKfycbwTEboyfHQ0LzmrP0mtxWCYtrg13Jz5JqKpLVW-8Dtf3bWYqoc-ZoPObtZGjSlKriBU/exec';
+  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_GAS_WEB_APP_URL) || '';
 export const WORKSPACE_FOLDER_ID = '1RvGehvlDrPTaR9JvQgCcFPqiQbRE8_yn';
 export const MANIFEST_FILE_NAME = '00_Project_Manifest.json';
 export const SYNCED_REPO_META = {

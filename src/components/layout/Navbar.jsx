@@ -18,9 +18,10 @@ import { closeWorkWindow } from '@/lib/crd-work-store';
 import { enterMainApp, reopenIntroPortal } from '@/lib/intro-store';
 import { dispatchCrdJob, CRD_JOB_ACTIONS } from '@/lib/crd-job-dispatcher';
 import { motion, AnimatePresence } from 'framer-motion';
-import { AnimatedThemeToggler } from '@/components/ui/animated-theme-toggler';
 import NateeLogo from '@/components/common/NateeLogo';
 import { LiquidNavbar, NimbusIcons } from '@/components/ui/liquid-glass-navbar';
+import { LiquidToggle, NimbusToggleIcons } from '@/components/ui/liquid-glass-toggle';
+import { useThemeTone } from '@/lib/use-theme-tone';
 
 const BackendControlIcon = (
   <svg
@@ -45,11 +46,7 @@ const BackendControlIcon = (
 export default function Navbar({ onSearchOpen }) {
   const [scrolled, setScrolled] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [isDarkTheme, setIsDarkTheme] = useState(() =>
-    typeof document !== 'undefined'
-      ? document.documentElement.classList.contains('dark')
-      : false
-  );
+  const { isDark: isDarkTheme, tone, setDarkTheme } = useThemeTone();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -57,20 +54,6 @@ export default function Navbar({ onSearchOpen }) {
     const handler = () => setScrolled(window.scrollY > 16);
     window.addEventListener('scroll', handler);
     return () => window.removeEventListener('scroll', handler);
-  }, []);
-
-  useEffect(() => {
-    if (typeof document === 'undefined') return;
-    const syncTheme = () => {
-      setIsDarkTheme(document.documentElement.classList.contains('dark'));
-    };
-    syncTheme();
-    const observer = new MutationObserver(syncTheme);
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ['class'],
-    });
-    return () => observer.disconnect();
   }, []);
 
   useEffect(() => {
@@ -272,8 +255,15 @@ export default function Navbar({ onSearchOpen }) {
                     <Search className="h-4 w-4" />
                   </Button>
 
-                  <div className="shrink-0">
-                    <AnimatedThemeToggler className="bg-transparent hover:bg-white/80 dark:hover:bg-slate-800/80 border-0 shadow-none" />
+                  <div className="shrink-0 flex items-center px-1">
+                    <LiquidToggle
+                      size={32}
+                      tone={tone}
+                      checked={isDarkTheme}
+                      onCheckedChange={setDarkTheme}
+                      icons={{ off: NimbusToggleIcons.sun, on: NimbusToggleIcons.moon }}
+                      label="สลับโหมดสว่างหรือโหมดมืด"
+                    />
                   </div>
                 </div>
               </div>

@@ -3,6 +3,130 @@
 เอกสารบันทึกประวัติการเปลี่ยนแปลงทั้งหมดของระบบ NATEE บนเทมเพลต Nexora  
 **เขตเวลาอ้างอิง**: Asia/Bangkok (GMT+7)
 
+## [2026-11-29 12:30:00 Asia/Bangkok] — Fix Mobile Bottom Pill Bar Tap Handling, Active Tab State & Cross-Route iOS Scrolling
+
+### ข้อกำหนดที่เกี่ยวข้อง
+- **คำสั่งผู้ใช้**: แจ้งว่าปุ่มแถบนำทางด้านล่างมือถือ (`Hub`, `WORK 1-9`, `Workspace`, `Print W4`, `หลังบ้าน` ในภาพ `IMG_6571`) กดแล้วไม่ทำงาน/ไม่เปลี่ยนหน้า
+- **สาเหตุที่พบ (Root Cause)**:
+  1. `isTargetActive()` ใน `LiquidGlassNavbar.tsx` คืนค่า `false` เสมอสำหรับแท็บ `WORK 1-9` และ `Workspace` ทำให้ปุ่มสีน้ำเงินค้างอยู่ที่ `Hub` ตลอด
+  2. การเลื่อนหน้าจอถูกห่อไว้ใน `setTimeout` ทำให้สูญเสีย User Gesture บน iOS Safari และไม่มี `headerOffset` ส่วนการข้ามจาก `/backend` กลับมาเลือก `WORK 4` / `Workspace` ไม่ได้ส่ง `location.state`
+  3. กล่องแจ้งเตือน `Toaster` (`bottom-4 z-50`) ซ้อนทับตำแหน่งปุ่ม `Print W4` / `หลังบ้าน` บนมือถือ
+- **การดำเนินการ (Implementation Details)**:
+  1. ปรับ `src/components/layout/LiquidGlassNavbar.tsx` เพิ่มสถานะ `selectedTab` ครบทั้ง 5 ปุ่ม, สั่ง `navigate('/backend')` และเลื่อนหน้าจอแบบ Synchronous ทันทีพร้อมชดเชยความสูงแถบบน (`headerOffset`), ยกแถบล่างขึ้น `z-[60]` และเพิ่ม `touch-manipulation select-none`
+  2. เพิ่มการรับ `location.state` (`scrollTo`, `scrollTop`, `workId`) ใน `src/pages/Home.jsx` และซิงค์ `activeWorkId` → `selectedWorkId` ใน `src/components/crd/WorkProcessSection.jsx`
+  3. ยก `Toaster` ใน `src/components/ui/toaster.jsx` ขึ้นเป็น `bottom-24 md:bottom-4 z-[65]` ไม่ให้ทับแถบนำทางมือถือ
+- **Requirement ID**: `REQ-FIX-MOBILE-BOTTOM-PILL-NAV-TAPS-20261129`
+
+---
+
+## [2026-11-29 12:15:00 Asia/Bangkok] — Fix GAS PING JSON ACK Compatibility (`Code.gs`) & Clear Gateway Token Guidance
+
+### ข้อกำหนดที่เกี่ยวข้อง
+- **คำสั่งผู้ใช้**: แจ้งว่าใส่โทเคนแล้วไม่ผ่านและไม่ทราบว่าจะต้องใส่ค่าอะไรในช่องโทเคน
+- **สาเหตุที่พบ (Root Cause)**: ใน `Code.gs` (`doPost` action `PING`) เซิร์ฟเวอร์ GAS ตอบกลับ `{ success: true, action: "PING", status: "CONNECTED", serverTimeIso: "..." }` โดยไม่ได้ส่ง `manifestUpdated: true` และ `eventId` กลับมาในคำสั่ง `PING` แต่ `server.ts` และ `backend-gateway.ts` เดิมบังคับตรวจฟิลด์ `manifestUpdated` และ `eventId` บน `PING` ทำให้การล็อกอินถูกปฏิเสธทุกรอบ
+- **การดำเนินการ (Implementation Details)**:
+  1. ปรับการตรวจยืนยัน `PING` และ `dispatch` ใน `server.ts` และ `src/lib/backend-gateway.ts` ให้ยอมรับ JSON ACK จริงจาก `Code.gs` (`success: true` / `ok: true` / `status: CONNECTED` + `serverTimeIso`) โดยยังคงหลัก Fail-Closed (ปฏิเสธทันทีหาก HTTP error, ไม่ใช่ JSON, `no-cors`, หรือมี `error` / `success: false`)
+  2. เพิ่มคำอธิบายสั้นใต้ช่องกรอกใน `src/components/ui/sign-up.tsx` และ Toast แจ้งขั้นตอนให้ชัดเจนว่าให้ตั้งค่า `/exec` ก่อน 1 ครั้ง และหาก `Code.gs` ไม่ได้ตั้งรหัสโทเคนเฉพาะ สามารถใส่รหัส 4 ตัวขึ้นไป (เช่น `CRD-2026`) ได้
+- **Requirement ID**: `REQ-FIX-GAS-PING-ACK-COMPAT-AND-TOKEN-GUIDE-20261129`
+
+---
+
+## [2026-11-29 10:45:00 Asia/Bangkok] — Fix Tailwind v4 Dark Mode Split-Brain Contrast (`@custom-variant dark`) & Frosted Glass Legibility
+
+### ข้อกำหนดที่เกี่ยวข้อง
+- **คำสั่งผู้ใช้**: แจ้งปัญหาโหมดมืดแสดงตัวอักษรสีดำกลืนกับพื้นหลังสีเข้มและแถบสวิตช์ยังเป็นสีขาวสว่าง (`IMG_6555`)
+- **สาเหตุที่พบ (Root Cause)**: ไฟล์ `src/index.css` ใช้ Tailwind CSS v4 (`@import "tailwindcss";`) โดยยังไม่ได้ประกาศ `@custom-variant dark (&:where(.dark, .dark *));` ทำให้เมื่อกดสลับโหมดมืดบนมือถือที่ตั้งค่าระบบเป็น Light Mode คลาส `.dark` ทำงานเฉพาะ Custom CSS แต่คลาส `dark:*` ของ Tailwind ทั้งหมดไม่ทำงาน
+- **การดำเนินการ (Implementation Details)**:
+  1. เพิ่ม `@custom-variant dark (&:where(.dark, .dark *));` ใต้ `@import "tailwindcss";` ใน `src/index.css` ให้คลาส `dark:*` ทำงานครบทุกหน้าทันทีที่สลับธีม
+  2. ปรับพื้นผิวกระจกและคอนทราสต์ในโหมดมืดของ `src/components/ui/sign-up.tsx` (`.dark .crd-glass-auth-root .glass-button`, `.glass-input`, หัวข้อ `CRD CENTER V2`, แถบจำเครื่อง 30 วัน และลิงก์ `ตั้งค่า /exec`) ให้ตัวอักษรขาวคมชัดและขอบกระจกใสสม่ำเสมอ
+  3. ปรับ `src/lib/use-theme-tone.ts` ให้กู้คืนค่าธีมที่เลือกไว้จาก `localStorage` ทันทีตอนเปิดแอป
+- **Requirement ID**: `REQ-FIX-TAILWIND-V4-DARK-MODE-CONTRAST-20261129`
+
+---
+
+## [2026-11-29 10:05:00 Asia/Bangkok] — 30-Day Remembered HttpOnly Gateway Session & Mobile 1-Tap Paste/Clear UX
+
+### ข้อกำหนดที่เกี่ยวข้อง
+- **คำสั่งผู้ใช้**: แก้ปัญหาไม่ต้องคอยคัดลอก-วางโทเคนใหม่ทุกรอบ และทำให้การลบ/วางบนมือถือใช้งานง่ายขึ้น
+- **การดำเนินการ (Implementation Details)**:
+  1. **ระบบจำเครื่อง 30 วันแบบปลอดภัยบนเซิร์ฟเวอร์ (`server.ts`, `src/lib/backend-gateway.ts`, `src/App.tsx`)**:
+     - เพิ่มเส้นทาง `/api/gateway/session`, `/api/gateway/login`, `/api/gateway/logout`, `/api/gateway/dispatch` พร้อม SSRF Guard และออกคุกกี้ `HttpOnly` อายุ 30 วัน (ไม่เก็บโทเคนดิบลง `localStorage` ของเบราว์เซอร์)
+     - เมื่อเปิดเว็บใหม่บนมือถือ `App.tsx` จะเรียก `backendGateway.restoreSession()` อัตโนมัติและพาเข้าหน้าปฏิบัติงานทันทีโดยไม่ต้องใส่โทเคนซ้ำ
+  2. **ปรับปุ่มบนมือถือให้กดวางและลบได้ในแตะเดียว (`src/components/ui/sign-up.tsx`)**:
+     - เพิ่มปุ่มกระจก **"วางโทเคน"** (`ClipboardPaste`) และ **"วางลิงก์"** อ่านจากคลิปบอร์ดในแตะเดียว
+     - เพิ่มปุ่มกากบาท **`×` ล้างช่อง** ภายในทั้งช่องใส่โทเคนและช่องลิงก์ `/exec`
+     - เพิ่มสวิตช์หยดน้ำ `LiquidToggle` **"จำเครื่องนี้ไว้ 30 วัน (ไม่ต้องใส่ใหม่)"** (เปิดเป็นค่าเริ่มต้น) และรองรับ Safari Keychain / Face ID Autofill
+- **Requirement ID**: `REQ-MOBILE-30DAY-HTTPONLY-SESSION-AND-ONE-TAP-PASTE-20261129`
+
+---
+
+## [2026-11-29 09:50:00 Asia/Bangkok] — Remove Dark Logo Background & Replace Front Login Screen with Refractive Glass Token AuthComponent
+
+### ข้อกำหนดที่เกี่ยวข้อง
+- **คำสั่งผู้ใช้**: ตัดพื้นหลังสีดำหลังโลโก้ `NATEE` ให้เหลือเฉพาะตัวอักษรและรูปทรงนีออน, ลบหน้าพรีวิวเข้าสู่ระบบเดิมออกแล้วนำคอมโพเนนต์กระจกใหม่ (`sign-up.tsx`) มาติดตั้งแทน พร้อมเปลี่ยนปุ่มเป็น **"ใส่โทเคน"** (Gateway Token) โดยไม่มีปุ่ม Sign in with Google
+- **การดำเนินการ (Implementation Details)**:
+  1. **สร้าง `src/components/ui/sign-up.tsx` (`AuthComponent`, `GlassButton`, `GradientBackground`, `BlurFade`, `TextLoop`, `Confetti`)**:
+     - คงดีไซน์กระจกโปร่งแสง Refractive Glass Input/Button, พื้นหลัง SVG Gradient เคลื่อนไหว, Modal ยืนยันพร้อม `TextLoop` และ `Confetti` ตามต้นฉบับ พร้อมกำหนดตัวแปรสีแบบ Full CSS Color ใน `.crd-glass-auth-root` ให้รองรับทั้ง Light/Dark Mode
+     - ลบปุ่ม Google/GitHub ออกทั้งหมดและแทนที่ด้วยปุ่ม **"ใส่โทเคน"** (`KeyRound`) และปุ่ม **"ตั้งค่า /exec"** (`Link2`) ผูกเข้ากับ `backendGateway.ping(token, endpointUrl)` แบบ Fail-Closed CORS JSON ACK จริง
+  2. **แทนที่หน้าเข้าสู่ระบบใน `src/components/auth/LoginGate.tsx`**:
+     - ลบการ์ดพรีวิวหน้าแรกเดิมออกทั้งหมด และเรนเดอร์ `<AuthComponent logo={<NateeLogo to="" size="md" showSubtitle={false} interactive={false} />} brandName="" />` โดยไม่มีกล่องพื้นหลังสีดำหลังโลโก้
+  3. **ตัดพื้นหลังสีดำหลังโลโก้ `NATEE` ใน `src/components/layout/LiquidGlassNavbar.tsx`**:
+     - ลบกรอบ `bg-slate-900/95` ออกทั้งแถบ Desktop และ Mobile เหลือเฉพาะตัวอักษร `NATEE` โปร่งใส
+- **Requirement ID**: `REQ-TRANSPARENT-LOGO-AND-GLASS-TOKEN-AUTH-20261129`
+
+---
+
+## [2026-11-29 09:35:00 Asia/Bangkok] — CRD CENTER V2 Master Refactor: Fail-Closed LoginGate, Unified Liquid Glass 2-Tier Pills, Work-by-Work Isolation & iOS Safari Compliance
+
+### ข้อกำหนดที่เกี่ยวข้อง
+- **คำสั่งผู้ใช้ (Master Technical Specification)**: รีแฟกเตอร์และปิดงาน Frontend ระบบ CRD-WEB (CRD CENTER V2) ครอบคลุมความปลอดภัย Zero-PII/Zero-Secrets, Fail-Closed Authentication (`backendGateway.ping(token)` True CORS JSON ACK), Unified 2-Tier Liquid Glass Pill Geometry (`.crd-btn-primary`, `.crd-btn-secondary`), High-Contrast Light-Frost Palette, Work-by-Work Isolation (`WorkIsolatedPanel.tsx` ซ่อน Raw JSON เป็นค่าเริ่มต้น), iOS Safari Viewport (`100dvh`, `viewport-fit=cover`, `env(safe-area-inset-bottom)`), Single-Root `App.tsx` (ลบ `FurSimIntroPortal` 3D หนักออกทั้งหมด) และแถบนำทางคู่ `LiquidGlassNavbar.tsx`
+- **การดำเนินการ (Implementation Details)**:
+  1. **Zero-Secrets & Fail-Closed Gateway (`src/lib/backend-gateway.ts`, `src/lib/user-backend-service.js`, `.env.example`)**:
+     - ลบ Active GAS `/exec` URL ที่ Hardcode ออกจาก Client Bundle ทั้งหมด (`user-backend-service.js` และ `CrdLiveOperationsPanel.tsx`) เปลี่ยนเป็นการตั้งค่าผ่าน `VITE_GAS_WEB_APP_URL` หรือ Runtime ผ่าน `LoginGate` (บังคับ HTTPS เท่านั้น)
+     - สร้าง `backendGateway.ping(token, endpointUrl)` และ `backendGateway.dispatchWork()` ยิง CORS-safe `POST` (`Content-Type: text/plain;charset=utf-8`, ห้าม `no-cors`) อ่านผ่าน `response.text()` → `JSON.parse()` และบังคับยืนยัน JSON ACK `{ success: true, manifestUpdated: true, syncedAt, eventId }` (เก็บ Token ไว้ในหน่วยความจำเท่านั้น ไม่เก็บใน `localStorage`)
+     - บังคับ Ledger Grain: `Mem_ID` เป็นสตริง 5 หลักรักษาเลขศูนย์นำหน้า (`'00001'`), แยกรายสัญญา `NewLoanID` / `Loan_ID_Detial`, และ Zero AI Financial Math
+  2. **Unified 2-Tier Pill Geometry, Light-Frost Palette & iOS Safari Safe-Area (`index.html`, `src/index.css`)**:
+     - เพิ่ม `viewport-fit=cover` ใน `index.html`
+     - เพิ่ม `.crd-canvas-frost`, `.crd-glass-card`, `.crd-btn-primary`, `.crd-btn-secondary` (`rounded-full`, `min-height: 44px`), `min-height: 100dvh`, `.crd-mobile-bottom-nav` (`padding-bottom: max(12px, env(safe-area-inset-bottom))`), และ `#app, .main-content, .work-list { padding-bottom: calc(85px + env(safe-area-inset-bottom)) !important; }` เพื่อไม่ให้ WORK 4 (Printing & EMS Notice) ถูกแถบนำทางมือถือบัง
+  3. **4 คอมโพเนนต์ TypeScript/React หลัก**:
+     - `src/components/auth/LoginGate.tsx`: การ์ดกระจกฝ้า Light-Frost พร้อม `NateeLogo`, ช่องกรอก GAS `/exec` URL และ Gateway Token, ตรวจสอบ `backendGateway.ping(token)` แบบ Fail-Closed ก่อนเรียก `onAuthenticated()`
+     - `src/components/layout/LiquidGlassNavbar.tsx`: Dual-mode Navigation (Floating Top Pill Bar บน Desktop `md:flex` + iOS Safari Bottom Pill Bar บน Mobile `md:hidden` พร้อม `safe-area-inset-bottom`), 5 เป้าหมายหลัก (`Hub`, `WORK 1–9`, `Workspace`, `WORK 4 Print`, `Back Office`), ปุ่มลอย `← Back` มุมซ้ายบนเมื่อเข้าหน้าย่อย และ `LiquidToggle` สลับโหมดสว่าง/มืด
+     - `src/components/work/WorkIsolatedPanel.tsx`: แถบแท็บเลื่อนแนวนอน `LiquidNavbar #2` (WORK 1–9), การ์ดสรุปงานภาษาคนพร้อม `Mem_ID` 5 หลัก & `NewLoanID`/`Loan_ID_Detial`, ปุ่ม Pill 2 ระดับ (`Run WORK X` และ `View Payload`), และกล่อง JSON Payload แบบพับเก็บซ่อนเป็นค่าเริ่มต้น
+     - `src/App.tsx` (แทนที่ `src/App.jsx` และอัปเดต `src/main.tsx`): Single-root DOM `#app`, ลบ `FurSimIntroPortal` ออกทั้งหมด, ครอบด้วย `LoginGate` แบบ Fail-Closed, แยก Route Front Office (`/`) และ Back Office (`/backend`) ชัดเจน พร้อม `<Toaster />` และ `<QueryClientProvider>`
+  4. **จัดระเบียบ Layout & แผงปฏิบัติการ (`AppLayout.jsx`, `Home.jsx`, `WorkProcessSection.jsx`, `CrdLiveOperationsPanel.tsx`, `BackendControlPage.tsx`)**:
+     - แทนที่ `Navbar` + `FloatingBottomDock` ซ้ำซ้อนด้วย `LiquidGlassNavbar` ชุดเดียว, ซ่อน Raw JSON Payload เป็นค่าเริ่มต้นใน `CrdLiveOperationsPanel.tsx`, และคง `LiquidToggle`, `LiquidAccordion`, และ `Marquee` + `LiquidCard` ใน `/backend` ครบถ้วน
+- **Requirement ID**: `REQ-CRD-V2-MASTER-REFACTOR-FAIL-CLOSED-LIQUID-GLASS-IOS-20261129`
+
+---
+
+## [2026-11-29 09:10:00 Asia/Bangkok] — Liquid Glass 100% Component Library Integration & Unified Control Redesign (Main Workspace + Backend Mode)
+
+### ข้อกำหนดที่เกี่ยวข้อง
+- **คำสั่งผู้ใช้ & การยืนยันใน Planning Mode**: ปรับเปลี่ยนองค์ประกอบภายในและปุ่มกดทั้งหน้างานหลักและโหมดหลังบ้าน โดยนำคลังโค้ด Liquid Glass 100% ตามเอกสารที่แนบมา (`LiquidNavbar`, `LiquidToggle`, `LiquidAccordion`, `LiquidCard`, `Marquee`, `MarqueeCard`) มาติดตั้งตรงตามต้นฉบับ พร้อมจัดวางตามที่ผู้ใช้ยืนยัน:
+  1. ใช้ `LiquidToggle` แทนปุ่มเปิด-ปิดทุกจุดทั้งหน้าหลักและโหมดหลังบ้าน
+  2. ใช้ `LiquidAccordion` (กล่องข้อความคู่มือ/เอกสาร) และ `Marquee` + `LiquidCard` (แถบการ์ด 4 สายงานสด) เฉพาะหน้าโหมดหลังบ้าน (`/backend`)
+  3. คัดลอกเพิ่ม `LiquidNavbar` ชุดที่สองเฉพาะแถบเลือกขั้นตอน `WORK 1–9` ในหน้าหลัก
+  4. ปรับปุ่มกดให้มีผิว Liquid Glass กลมกลืนกับชุดคอมโพเนนต์ พร้อมคงแผง CRD Live Operations, AppSheet, `dispatchCrdJob`, Zero-PII 100%, Paper=0, ไร้ตะกร้าสินค้า และไร้ Sign in with Google
+- **การดำเนินการ (Implementation Details)**:
+  1. **ติดตั้งคลังคอมโพเนนต์ Liquid Glass 100% ครบชุด (`src/components/ui/`) และสไตล์ Tailwind v4 (`src/index.css`)**:
+     - เพิ่ม `liquid-glass-toggle.tsx`, `liquid-glass-accordion.tsx`, `liquid-glass-card.tsx`, `marquee.tsx`, `marquee-card.tsx` ตามต้นฉบับ 100% และสร้าง `src/lib/use-theme-tone.ts` เพื่อซิงค์ `tone="light" | "dark"` อัตโนมัติทั่วระบบ
+     - เพิ่ม `@theme inline` (`--animate-marquee`, `--animate-marquee-vertical`), `@keyframes marquee` / `marquee-vertical` และคลาสปุ่ม `.liquid-glass-btn` / `.liquid-glass-btn-primary` ที่กลมกลืนกับ `.bento-pill-btn` / `.bento-pill-primary` ใน `src/index.css`
+  2. **แทนที่สวิตช์เปิด-ปิดทุกจุดด้วย `LiquidToggle` ทั้งหน้าหลักและโหมดหลังบ้าน**:
+     - `src/components/layout/Navbar.jsx`: เปลี่ยนปุ่มสลับธีมเป็น `LiquidToggle` (`NimbusToggleIcons.sun` / `moon`)
+     - `src/components/crd/WorkProcessSection.jsx` และ `src/components/crd/WorkWindowModal.jsx`: เปลี่ยนปุ่มแสดง/ซ่อนแฟ้มกระจก 3D เป็น `LiquidToggle`
+     - `src/components/crd/GeminiCopilotBento.tsx`: เปลี่ยนช่องเช็กบ็อกซ์แนบบริบท WORK เป็น `LiquidToggle`
+     - `src/components/crd/WorkBlueprintSimulator.jsx`: เปลี่ยนปุ่มสลับพ้นสมาชิกจริงใน WORK 2 เป็น `LiquidToggle`
+     - `src/components/crd/GlassBoxGatewayHub.jsx` และ `src/pages/BackendControlPage.tsx`: เปลี่ยนสวิตช์ด่านยืนยัน `WAITING_OWNER_CONFIRM / APPROVED` และสวิตช์เปิด-ปิดกล่องคู่มือเป็น `LiquidToggle`
+  3. **ติดตั้ง `LiquidNavbar` ชุดที่สองสำหรับเลือกขั้นตอน `WORK 1–9` ในหน้าหลัก (`src/components/crd/WorkProcessSection.jsx`)**:
+     - เพิ่มแถบ `LiquidNavbar` ชุดที่สองแบบเลื่อนแนวนอนได้สำหรับ `WORK 1`–`WORK 9` ผูกกับ `dispatchCrdJob(CRD_JOB_ACTIONS.SELECT_WORK_STAGE, ...)`
+  4. **จัดวาง `LiquidAccordion` และ `Marquee` + `LiquidCard` ในหน้าโหมดหลังบ้าน (`src/pages/BackendControlPage.tsx` & `src/components/crd/CrdLiveOperationsPanel.tsx`)**:
+     - เพิ่มแถบ `Marquee` + `LiquidCard` แสดงสถานะ 4 สายงานสด (`WORK 1`, `WORK 2`, `WORK 4`, `WORK 6`) แบบหยุดเมื่อชี้เมาส์ และคลิกโฟกัสไปยังแผงสั่งงาน
+     - เพิ่มกล่องข้อความคู่มือ `LiquidAccordion` 4 หัวข้อ (โปรโตคอล GAS `/exec`, 4 สายงาน + AppSheet, ขั้นตอน Deploy `Code.gs`, กฎ PDPA Zero-PII 100% / Paper=0 / Confirm Gate)
+     - เพิ่มโหมด `useLiquidCards` ใน `CrdLiveOperationsPanel.tsx` เพื่อแสดงการ์ด 4 สายงานสดในโหมดหลังบ้านด้วย `LiquidCard`
+- **Requirement ID**: `REQ-LIQUID-GLASS-LIBRARY-OVERHAUL-MAIN-AND-BACKEND-20261129`
+
+---
+
 ## [2026-11-23 04:22:00 Asia/Bangkok] — Add CRD Live Operations Panel (4 Independent Workstream POST Buttons + AppSheet Mobile Shortcut)
 
 ### ข้อกำหนดที่เกี่ยวข้อง

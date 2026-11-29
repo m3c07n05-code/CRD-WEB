@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { 
   Search, FileText, CheckCircle2, Clock, AlertTriangle, AlertCircle, 
   PauseCircle, Send, CheckSquare, Archive, Download, Printer, Save, 
@@ -29,9 +29,13 @@ import CooperativeAnalyticsDashboard from '@/components/crd/CooperativeAnalytics
 import CrdLiveOperationsPanel from '@/components/crd/CrdLiveOperationsPanel';
 import GeminiCopilotBento from '@/components/crd/GeminiCopilotBento';
 import GoogleWorkspaceHubBento from '@/components/crd/GoogleWorkspaceHubBento';
+import WorkIsolatedPanel from '@/components/work/WorkIsolatedPanel';
+import { LiquidToggle, NimbusToggleIcons } from '@/components/ui/liquid-glass-toggle';
+import { useThemeTone } from '@/lib/use-theme-tone';
 
 export default function WorkProcessSection() {
   const { workData, workConfigs = WORK_CONFIGS, addWorkItem, activeWorkId, setActiveWorkId } = useWorkStore();
+  const { tone } = useThemeTone();
   const [selectedWorkId, setSelectedWorkId] = useState(activeWorkId || 1);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterPriority, setFilterPriority] = useState('All');
@@ -49,6 +53,12 @@ export default function WorkProcessSection() {
   }, [setActiveWorkId]);
 
   useWorkStageJump(handleDockJump);
+
+  useEffect(() => {
+    if (activeWorkId && activeWorkId !== selectedWorkId) {
+      setSelectedWorkId(activeWorkId);
+    }
+  }, [activeWorkId]);
 
   const activeWork = workConfigs.find(w => w.id === selectedWorkId) || workConfigs[0];
   const currentItems = workData[selectedWorkId] || [];
@@ -239,10 +249,16 @@ export default function WorkProcessSection() {
   };
 
   return (
-    <section id="crd-work-section" className="pt-6 pb-10 md:pt-8 md:pb-12 bg-background">
+    <section id="crd-work-section" className="work-list pt-6 pb-10 md:pt-8 md:pb-12 crd-canvas-frost">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
 
-        {/* 0. CRD Live Operations (4 Independent Workstream Buttons + AppSheet Mobile Shortcut) */}
+        {/* 0. Work-by-Work Isolated Control Panel (WORK 1-9 LiquidNavbar #2 + Clean Card + Collapsible Payload) */}
+        <WorkIsolatedPanel
+          selectedWorkId={selectedWorkId}
+          onSelectWorkId={handleDockJump}
+        />
+
+        {/* 0.5 CRD Live Operations (4 Independent Workstream Buttons + AppSheet Mobile Shortcut) */}
         <CrdLiveOperationsPanel compact />
 
         {/* 1. Cooperative Analytics Dashboard (Top Overview) */}
@@ -365,7 +381,7 @@ export default function WorkProcessSection() {
         </div>
 
         {/* 6. Active WORK Control Workspace (Bento Card · Deduplicated Actions) */}
-        <div id="active-work-control-panel" className="bento-card p-5 md:p-8">
+        <div id="active-work-control-panel" className="scroll-mt-20 md:scroll-mt-28 bento-card p-5 md:p-8">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-6 border-b border-border/60">
             <div>
               <div className="flex items-center gap-2.5 flex-wrap">
@@ -540,26 +556,28 @@ export default function WorkProcessSection() {
                 </p>
               </div>
 
-              <div className="flex items-center gap-2 flex-wrap">
-                <Button
+              <div className="flex items-center gap-3 flex-wrap">
+                <button
                   type="button"
-                  variant="outline"
-                  size="sm"
                   onClick={() => openDriveModal({ mode: 'full' })}
-                  className="rounded-xl h-9 px-3.5 text-xs font-semibold border-primary/30 bg-primary/8 hover:bg-primary/15 text-primary gap-1.5 cursor-pointer"
+                  className="liquid-glass-btn h-9 px-3.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Cloud className="h-3.5 w-3.5" />
-                  สำรองทุกแฟ้ม (WORK 1–9)
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setShowFolders(!showFolders)}
-                  className="rounded-xl h-9 px-3.5 text-xs sm:text-sm font-medium border-border cursor-pointer hover:bg-muted"
-                >
-                  {showFolders ? 'ย่อแฟ้มเอกสาร' : 'แสดงแฟ้มเอกสาร 3D'}
-                </Button>
+                  <span>สำรองทุกแฟ้ม (WORK 1–9)</span>
+                </button>
+                <div className="inline-flex items-center gap-2.5 px-3 py-1 rounded-full bg-muted/50 border border-border/70">
+                  <span className="text-xs font-semibold text-foreground whitespace-nowrap">
+                    {showFolders ? 'แสดงแฟ้ม 3D' : 'ซ่อนแฟ้ม 3D'}
+                  </span>
+                  <LiquidToggle
+                    size={28}
+                    tone={tone}
+                    checked={showFolders}
+                    onCheckedChange={setShowFolders}
+                    icons={{ off: NimbusToggleIcons.close, on: NimbusToggleIcons.check }}
+                    label="เปิดหรือปิดการแสดงแฟ้มเอกสาร 3D"
+                  />
+                </div>
               </div>
             </div>
 
