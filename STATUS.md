@@ -1,10 +1,10 @@
 # STATUS — NATEE & Nexora Platform
 
-**วันเวลาอัปเดตล่าสุด**: 2026-11-29 12:30:00 Asia/Bangkok  
+**วันเวลาอัปเดตล่าสุด**: 2026-11-30 19:45:00 Asia/Bangkok  
 **สถานะการ Dev Server**: RUNNING (Port 3000, Express `server.ts` + Vite Middleware, `/`, `/backend`, `/api/gateway/session` HTTP 200 OK)  
 **สถานะการ Build**: PASS (`compile_applet` Vite production build passed)  
 **สถานะการ Lint**: PASS (`lint_applet` `tsc --noEmit` 0 errors, 0 warnings)  
-**การดำเนินงานล่าสุด**: แก้ปัญหาปุ่มแถบนำทางด้านล่างมือถือทั้ง 5 ปุ่ม (`Hub`, `WORK 1-9`, `Workspace`, `Print W4`, `หลังบ้าน`) ให้ตอบสนองการแตะทันที สลับไฮไลต์ครบทุกปุ่ม เลื่อนตำแหน่งตรงจุดบน iOS Safari และย้ายกล่องแจ้งเตือน `Toaster` พ้นแถบด้านล่าง  
+**การดำเนินงานล่าสุด**: ปรับหน้าเข้าสู่ระบบ (`sign-up.tsx`) ให้ตัดข้อความด้านล่างออกทั้งหมด ย้ายปุ่มมาไว้ด้านล่างเหลือ 2 ปุ่ม และเปลี่ยนทุกปุ่มเป็นไอคอนล้วนไร้ตัวหนังสือตาม Focus Mode  
 **สถานะโดยรวม**: DONE (ผ่านการตรวจ Build, Lint และ HTTP 200 ครบถ้วน)
 
 ---
@@ -13,6 +13,7 @@
 
 | ข้อที่ | ต้องการอะไร | ทำจริงอะไร | สถานะ | หลักฐาน / ไฟล์อ้างอิง |
 | :---: | :--- | :--- | :---: | :--- |
+| **REQ-LOGIN-2-ICON-BUTTONS-BOTTOM-NO-HELPER-TEXT-20261130** | 1. ตัดปุ่มให้เหลือแค่ 2 ปุ่มด้านล่าง<br>2. ตัดตัวหนังสือด้านล่างออก<br>3. ปุ่มทั้งหมดไม่ต้องมีตัวหนังสือ เหลือแค่ไอคอน/โลโก้ | 1. ลบแถว 3 ปุ่มด้านบนและย้ายมาวางด้านล่างเหลือ 2 ปุ่มกระจกไอคอนล้วน (`ClipboardPaste` และ `Link2`)<br>2. ลบย่อหน้าข้อความอธิบายด้านล่าง (`<p>`) ออกทั้งหมด<br>3. ปรับปุ่มในหน้าตั้งค่า `/exec` (`ArrowLeft`, `ClipboardPaste`) และปุ่มปิดหน้าต่างใน `sign-up.tsx` เป็นไอคอนล้วนทั้งหมดพร้อม `aria-label` | **PASS** | `src/components/ui/sign-up.tsx`, `compile_applet`, `lint_applet` |
 | **REQ-FIX-MOBILE-BOTTOM-PILL-NAV-TAPS-20261129** | แก้ไขปุ่มแถบนำทางด้านล่างมือถือทั้ง 5 ปุ่ม (`IMG_6571`) ที่กดแล้วไม่ไปหรือไม่เปลี่ยนแท็บ | 1. ปรับ `LiquidGlassNavbar.tsx` ติดตามสถานะแท็บทั้ง 5 ปุ่มครบถ้วน สั่ง `navigate` และเลื่อนหน้าจอแบบ Synchronous พร้อมชดเชยความสูงแถบบน และยก `z-[60]` + `touch-manipulation`<br>2. ผูก `location.state` ใน `Home.jsx` และซิงค์ `activeWorkId` ใน `WorkProcessSection.jsx` + เพิ่ม `scroll-mt-20` ให้เป้าหมาย<br>3. ขยับ `Toaster` ใน `toaster.jsx` เป็น `bottom-24 md:bottom-4` ไม่ให้ทับปุ่มนำทางมือถือ | **PASS** | `src/components/layout/LiquidGlassNavbar.tsx`, `src/pages/Home.jsx`, `src/components/crd/WorkProcessSection.jsx`, `src/components/work/WorkIsolatedPanel.tsx`, `src/components/ui/toaster.jsx`, `compile_applet`, `lint_applet` |
 | **REQ-FIX-GAS-PING-ACK-COMPAT-AND-TOKEN-GUIDE-20261129** | แก้ปัญหาใส่โทเคนแล้วเข้าไม่ได้ และอธิบายให้ชัดว่าต้องกรอกอะไรในช่องโทเคน | 1. ปรับ `/api/gateway/login` และ `/api/gateway/dispatch` ใน `server.ts` และ `extractVerifiedAck` ใน `src/lib/backend-gateway.ts` ให้รองรับ JSON ACK ของ `Code.gs` จริง (`success: true`, `status: 'CONNECTED'`, `serverTimeIso`) โดยยังคง Fail-Closed<br>2. เพิ่มคำอธิบายชัดเจนใต้ช่องกรอกโทเคนและ Toast แจ้งขั้นตอนใน `src/components/ui/sign-up.tsx` | **PASS** | `server.ts`, `src/lib/backend-gateway.ts`, `src/components/ui/sign-up.tsx`, `compile_applet`, `lint_applet` |
 | **REQ-FIX-TAILWIND-V4-DARK-MODE-CONTRAST-20261129** | แก้ไขโหมดมืดที่ตัวอักษรเป็นสีดำกลืนพื้นหลังและกล่องสวิตช์เป็นสีขาวสว่าง (`IMG_6555`) | 1. เพิ่ม `@custom-variant dark (&:where(.dark, .dark *));` ใต้ `@import "tailwindcss";` ใน `src/index.css` ให้คลาส `dark:*` ของ Tailwind v4 ตอบสนองคลาส `.dark` บน `<html>` ครบทั้งแอป<br>2. ปรับพื้นผิวกระจกและคอนทราสต์โหมดมืดใน `src/components/ui/sign-up.tsx` ให้หัวข้อ ปุ่มกระจก ช่องกรอก แถบจำเครื่อง 30 วัน และข้อความช่วยเหลือคมชัดอ่านง่าย<br>3. ซิงค์ค่าธีมที่เลือกไว้ตอนโหลดหน้าใน `src/lib/use-theme-tone.ts` | **PASS** | `src/index.css`, `src/components/ui/sign-up.tsx`, `src/lib/use-theme-tone.ts`, `compile_applet`, `lint_applet` |

@@ -3,6 +3,17 @@
 เอกสารบันทึกประวัติการเปลี่ยนแปลงทั้งหมดของระบบ NATEE บนเทมเพลต Nexora  
 **เขตเวลาอ้างอิง**: Asia/Bangkok (GMT+7)
 
+## [2026-11-30 19:45:00 Asia/Bangkok] — Simplify Login Screen to 2 Icon-Only Bottom Buttons & Remove Bottom Helper Text
+
+### ข้อกำหนดที่เกี่ยวข้อง
+- **คำสั่งผู้ใช้ (Focus Mode)**: ตัดปุ่มให้เหลือแค่ 2 ปุ่มไว้ด้านล่าง, ลบตัวหนังสืออธิบายด้านล่าง (`form > div > p`) ออกทั้งหมด และให้ปุ่มทั้งหมดไม่มีตัวหนังสือ เหลือเฉพาะไอคอน/โลโก้เท่านั้น
+- **การดำเนินการ (Implementation Details)**:
+  1. ลบแถว 3 ปุ่มด้านบนและลบข้อความอธิบาย `<p>` ด้านล่างใน `src/components/ui/sign-up.tsx`
+  2. ย้ายปุ่มหลักมาวางด้านล่างให้เหลือเพียง 2 ปุ่มกระจกทรงกลมแบบไอคอนล้วน (`ClipboardPaste` วางโทเคน และ `Link2` ตั้งค่า `/exec`) พร้อมปรับปุ่มในขั้นตอน `/exec` (`ArrowLeft`, `ClipboardPaste`) และปุ่มปิดหน้าต่างให้เป็นไอคอนล้วนทั้งหมดโดยคง `aria-label` และ `title`
+- **Requirement ID**: `REQ-LOGIN-2-ICON-BUTTONS-BOTTOM-NO-HELPER-TEXT-20261130`
+
+---
+
 ## [2026-11-29 12:30:00 Asia/Bangkok] — Fix Mobile Bottom Pill Bar Tap Handling, Active Tab State & Cross-Route iOS Scrolling
 
 ### ข้อกำหนดที่เกี่ยวข้อง

@@ -12,7 +12,6 @@ import React, {
 import { cva, type VariantProps } from "class-variance-authority";
 import {
   ArrowRight,
-  KeyRound,
   Link2,
   Gem,
   Lock,
@@ -491,19 +490,6 @@ export const AuthComponent = ({
     }
   };
 
-  const handleEnterTokenButton = () => {
-    if (authStep !== "token") {
-      setAuthStep("token");
-      setTimeout(() => tokenInputRef.current?.focus(), 200);
-      return;
-    }
-    if (isTokenValid) {
-      void verifyGatewayToken();
-    } else {
-      tokenInputRef.current?.focus();
-    }
-  };
-
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") {
       e.preventDefault();
@@ -565,8 +551,14 @@ export const AuthComponent = ({
                 <p className="text-sm sm:text-base font-medium text-slate-900 dark:text-white leading-relaxed break-words">
                   {modalErrorMessage}
                 </p>
-                <GlassButton onClick={closeModal} size="sm" className="mt-2">
-                  ลองใหม่อีกครั้ง
+                <GlassButton
+                  onClick={closeModal}
+                  size="icon"
+                  aria-label="ลองใหม่อีกครั้ง"
+                  title="ลองใหม่อีกครั้ง"
+                  className="mt-2"
+                >
+                  <X className="w-4 h-4" />
                 </GlassButton>
               </>
             )}
@@ -910,48 +902,7 @@ export const AuthComponent = ({
                   </p>
                 </BlurFade>
 
-                {/* Primary Token Action Row (1-Tap Paste for Mobile + Enter Token + /exec) */}
-                <BlurFade delay={0.3}>
-                  <div className="flex flex-wrap items-center justify-center gap-2.5 w-full">
-                    <GlassButton
-                      type="button"
-                      onClick={() => void handlePasteFromClipboard("token")}
-                      contentClassName="flex items-center justify-center gap-2"
-                      size="sm"
-                    >
-                      <ClipboardPaste className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                      <span className="font-semibold text-slate-900 dark:text-white">
-                        วางโทเคน
-                      </span>
-                    </GlassButton>
-
-                    <GlassButton
-                      type="button"
-                      onClick={handleEnterTokenButton}
-                      contentClassName="flex items-center justify-center gap-2"
-                      size="sm"
-                    >
-                      <KeyRound className="w-4 h-4 text-indigo-600 dark:text-indigo-300" />
-                      <span className="font-semibold text-slate-900 dark:text-white">
-                        ใส่โทเคน
-                      </span>
-                    </GlassButton>
-
-                    <GlassButton
-                      type="button"
-                      onClick={() => setAuthStep("endpoint")}
-                      contentClassName="flex items-center justify-center gap-2"
-                      size="sm"
-                    >
-                      <Link2 className="w-4 h-4 text-sky-600 dark:text-sky-300" />
-                      <span className="font-semibold text-slate-900 dark:text-white">
-                        ตั้งค่า /exec
-                      </span>
-                    </GlassButton>
-                  </div>
-                </BlurFade>
-
-                <BlurFade delay={0.4} className="w-full max-w-[320px]">
+                <BlurFade delay={0.3} className="w-full max-w-[320px]">
                   <div className="flex items-center w-full gap-2 py-1">
                     <hr className="w-full border-slate-400/40 dark:border-white/25" />
                     <span className="text-[11px] font-semibold tracking-wider text-slate-600 dark:text-slate-200 whitespace-nowrap">
@@ -1092,23 +1043,28 @@ export const AuthComponent = ({
                     />
                   </div>
 
-                  {!isEndpointValid ? (
-                    <p className="text-[11px] leading-relaxed text-center text-slate-700 dark:text-slate-200">
-                      ยังไม่ได้ระบุลิงก์ <code className="font-mono">/exec</code> — กด{" "}
-                      <button
-                        type="button"
-                        onClick={() => setAuthStep("endpoint")}
-                        className="underline font-semibold text-indigo-700 dark:text-sky-300 cursor-pointer"
-                      >
-                        ตั้งค่า /exec
-                      </button>{" "}
-                      ครั้งแรกครั้งเดียว · หาก <code className="font-mono">Code.gs</code> ไม่ได้ตั้งรหัสเฉพาะ สามารถใส่รหัสประจำเครื่อง 4 ตัวขึ้นไป (เช่น <code className="font-mono">CRD-2026</code>)
-                    </p>
-                  ) : (
-                    <p className="text-[11px] leading-relaxed text-center text-slate-700 dark:text-slate-200">
-                      ใส่รหัสโทเคนของ <code className="font-mono">Code.gs</code> (หากไม่ได้ตั้งรหัสเฉพาะ ใส่รหัส 4 ตัวขึ้นไป เช่น <code className="font-mono">CRD-2026</code>)
-                    </p>
-                  )}
+                  {/* Bottom 2 Icon-Only Glass Action Buttons (Paste Token + /exec Endpoint) */}
+                  <div className="flex items-center justify-center gap-4 pt-1">
+                    <GlassButton
+                      type="button"
+                      onClick={() => void handlePasteFromClipboard("token")}
+                      size="icon"
+                      aria-label="วางโทเคน"
+                      title="วางโทเคน"
+                    >
+                      <ClipboardPaste className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                    </GlassButton>
+
+                    <GlassButton
+                      type="button"
+                      onClick={() => setAuthStep("endpoint")}
+                      size="icon"
+                      aria-label="ตั้งค่า /exec"
+                      title="ตั้งค่า /exec"
+                    >
+                      <Link2 className="w-4 h-4 text-sky-600 dark:text-sky-300" />
+                    </GlassButton>
+                  </div>
                 </motion.div>
               )}
 
@@ -1176,26 +1132,25 @@ export const AuthComponent = ({
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2">
-                    <button
+                  <div className="flex items-center justify-center gap-4 pt-1">
+                    <GlassButton
                       type="button"
                       onClick={handleGoBack}
-                      className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer"
+                      size="icon"
+                      aria-label="กลับไปใส่โทเคน"
+                      title="กลับไปใส่โทเคน"
                     >
-                      <ArrowLeft className="w-4 h-4" />
-                      <span>กลับไปใส่โทเคน</span>
-                    </button>
+                      <ArrowLeft className="w-4 h-4 text-slate-900 dark:text-white" />
+                    </GlassButton>
 
                     <GlassButton
                       type="button"
                       onClick={() => void handlePasteFromClipboard("endpoint")}
-                      contentClassName="flex items-center justify-center gap-1.5"
-                      size="sm"
+                      size="icon"
+                      aria-label="วางลิงก์ /exec"
+                      title="วางลิงก์ /exec"
                     >
-                      <ClipboardPaste className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-                      <span className="text-xs font-semibold text-slate-900 dark:text-white">
-                        วางลิงก์
-                      </span>
+                      <ClipboardPaste className="w-4 h-4 text-sky-600 dark:text-sky-300" />
                     </GlassButton>
                   </div>
                 </motion.div>
